@@ -1,4 +1,5 @@
-import { Bot, Camera, Image as ImageIcon, Send, Trash2, X } from "lucide-react-native";
+import { Bot, Camera, ChevronDown, ChevronUp, Image as ImageIcon, Paperclip, Send, Trash2, X, Zap } from "lucide-react-native";
+import * as ImageManipulator from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -14,10 +15,11 @@ import {
   View,
   Image,
   ScrollView,
+  Animated,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useTheme } from "@/context/ThemeContext";
+import { useTheme, useThemeToggle } from "@/context/ThemeContext";
 import { useApp, AiMessage } from "@/context/AppContext";
 
 interface ChatMessage {
@@ -25,55 +27,95 @@ interface ChatMessage {
   text: string;
   imageUri?: string;
   id: string;
+  isError?: boolean;
 }
 
 const QUICK_QUESTIONS = [
   "كم إجمالي القيم المعلقة؟",
   "من استلم آخر قيمة؟",
-  "أعطني ملخص المعاملات",
+  "أعطني ملخص اليوم",
   "كم نسبة الاستلام؟",
-  "ما المعاملات غير المسددة؟",
+  "ما القيم غير المسددة؟",
+  "قارن هذا الشهر بالسابق",
 ];
+
+const RATE_LIMIT_MSGS = [
+  "rate limit",
+  "quota",
+  "429",
+  "too many requests",
+  "capacity",
+  "overloaded",
+];
+
+function isRateLimitError(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return RATE_LIMIT_MSGS.some((k) => lower.includes(k));
+}
+
+async function compressImage(uri: string): Promise<string> {
+  try {
+    const result = await ImageManipulator.manipulateAsync(
+      uri,
+      [{ resize: { width: 1024 } }],
+      { compress: 0.5, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+    );
+    return `data:image/jpeg;base64,${result.base64}`;
+  } catch {
+    return uri;
+  }
+}
 
 export default function AiScreen() {
   const { user, sendAiMessage } = useApp();
   const C = useTheme();
+  const { isDark, toggleTheme } = useThemeToggle();
   const insets = useSafeAreaInsets();
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "0",
       role: "assistant",
-      text: "مرحباً! أنا Mena AI، مساعدك الذكي لإدارة قيم MENA Express.\n\nأستطيع:\n• الإجابة على أسئلة عن المعاملات والتقارير\n• تحليل الصور والمستندات والفواتير\n• تقديم تحليل مالي شامل\n\nكيف يمكنني مساعدتك؟",
+      text: "مرحباً! أنا Mena AI 🤖\n\nأستطيع مساعدتك في:\n• تحليل المعاملات والتقارير المالية\n• الإجابة على أي سؤال عن القيم\n• تحليل الصور والفواتير والمستندات\n\nاكتب سؤالك أو أرسل صورة للبدء 👇",
     },
   ]);
   const [inputText, setInputText] = useState("");
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showQuick, setShowQuick] = useState(false);
+  const [compressing, setCompressing] = useState(false);
   const flatListRef = useRef<FlatList>(null);
+  const inputRef = useRef<TextInput>(null);
 
   useEffect(() => {
     if (!user) router.replace("/");
   }, [user]);
 
-  const handleSend = useCallback(async () => {
-    if (!inputText.trim() && !selectedImage) return;
+  const scrollToBottom = useCallback(() => {
+    setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
+  }, []);
 
-    const userMsgId = Date.now().toString();
+  const handleSend = useCallback(async (overrideText?: string) => {
+    const text = overrideText ?? inputText;
+    if (!text.trim() && !selectedImage) return;
+
     const userMsg: ChatMessage = {
-      id: userMsgId,
+      id: Date.now().toString(),
       role: "user",
-      text: inputText.trim(),
+      text: text.trim(),
       imageUri: selectedImage ?? undefined,
     };
 
     setMessages((prev) => [...prev, userMsg]);
     setInputText("");
     setSelectedImage(null);
+    setShowQuick(false);
     setLoading(true);
+    scrollToBottom();
 
     try {
-      const apiMessages: AiMessage[] = messages
-        .filter((m) => m.id !== "0")
+      const historyForApi: AiMessage[] = messages
+        .filter((m) => m.id !== "0" && !m.isError)
+        .slice(-20)
         .map((m) => ({
           role: m.role,
           content: m.imageUri
@@ -84,50 +126,61 @@ export default function AiScreen() {
             : m.text,
         }));
 
-      const newUserContent: AiMessage["content"] = userMsg.imageUri
+      const newContent: AiMessage["content"] = userMsg.imageUri
         ? [
             { type: "image_url", image_url: { url: userMsg.imageUri } },
-            ...(userMsg.text ? [{ type: "text", text: userMsg.text }] : [{ type: "text", text: "حلل هذه الصورة" }]),
+            { type: "text", text: userMsg.text || "حلل هذه الصورة وأخبرني بما تراه" },
           ]
         : userMsg.text;
 
-      apiMessages.push({ role: "user", content: newUserContent });
+      historyForApi.push({ role: "user", content: newContent });
 
-      const response = await sendAiMessage(apiMessages);
+      const response = await sendAiMessage(historyForApi);
 
       setMessages((prev) => [
         ...prev,
         { id: Date.now().toString(), role: "assistant", text: response },
       ]);
     } catch (e: any) {
+      const errMsg = e.message || "تعذر الاتصال";
+      const isRateLimit = isRateLimitError(errMsg);
+
       setMessages((prev) => [
         ...prev,
         {
           id: Date.now().toString(),
           role: "assistant",
-          text: `⚠️ حدث خطأ: ${e.message || "تعذر الاتصال بالذكاء الاصطناعي"}`,
+          text: isRateLimit
+            ? "⏳ نقاط الـ API انتهت مؤقتاً\n\nتم استخدام حد الطلبات المجانية. ارجع بعد دقيقة أو دقيقتين وسيعمل تلقائياً.\n\nالنموذج المجاني يحدّ الطلبات كل دقيقة."
+            : `⚠️ خطأ: ${errMsg}`,
+          isError: true,
         },
       ]);
     } finally {
       setLoading(false);
+      scrollToBottom();
     }
-  }, [inputText, selectedImage, messages, sendAiMessage]);
+  }, [inputText, selectedImage, messages, sendAiMessage, scrollToBottom]);
 
-  const handleImagePick = useCallback(async () => {
+  const pickImageOrDocument = useCallback(async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") return;
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       allowsEditing: false,
-      quality: 0.7,
-      base64: true,
+      quality: 1,
+      base64: false,
     });
 
     if (!result.canceled && result.assets[0]) {
-      const asset = result.assets[0];
-      const base64Uri = `data:image/jpeg;base64,${asset.base64}`;
-      setSelectedImage(base64Uri);
+      setCompressing(true);
+      try {
+        const compressed = await compressImage(result.assets[0].uri);
+        setSelectedImage(compressed);
+      } finally {
+        setCompressing(false);
+      }
     }
   }, []);
 
@@ -137,14 +190,18 @@ export default function AiScreen() {
 
     const result = await ImagePicker.launchCameraAsync({
       allowsEditing: false,
-      quality: 0.7,
-      base64: true,
+      quality: 1,
+      base64: false,
     });
 
     if (!result.canceled && result.assets[0]) {
-      const asset = result.assets[0];
-      const base64Uri = `data:image/jpeg;base64,${asset.base64}`;
-      setSelectedImage(base64Uri);
+      setCompressing(true);
+      try {
+        const compressed = await compressImage(result.assets[0].uri);
+        setSelectedImage(compressed);
+      } finally {
+        setCompressing(false);
+      }
     }
   }, []);
 
@@ -152,22 +209,21 @@ export default function AiScreen() {
     setMessages([{
       id: "0",
       role: "assistant",
-      text: "مرحباً! أنا Mena AI، مساعدك الذكي لإدارة قيم MENA Express.\n\nأستطيع:\n• الإجابة على أسئلة عن المعاملات والتقارير\n• تحليل الصور والمستندات والفواتير\n• تقديم تحليل مالي شامل\n\nكيف يمكنني مساعدتك؟",
+      text: "مرحباً! أنا Mena AI 🤖\n\nأستطيع مساعدتك في:\n• تحليل المعاملات والتقارير المالية\n• الإجابة على أي سؤال عن القيم\n• تحليل الصور والفواتير والمستندات\n\nاكتب سؤالك أو أرسل صورة للبدء 👇",
     }]);
+    setInputText("");
+    setSelectedImage(null);
+    setShowQuick(false);
   }, []);
 
   const renderMessage = ({ item }: { item: ChatMessage }) => {
     const isUser = item.role === "user";
+    const isError = item.isError;
     return (
-      <View
-        style={[
-          styles.messageRow,
-          isUser ? styles.messageRowUser : styles.messageRowAi,
-        ]}
-      >
+      <View style={[styles.messageRow, isUser ? styles.messageRowUser : styles.messageRowAi]}>
         {!isUser && (
-          <View style={[styles.aiAvatar, { backgroundColor: C.tint }]}>
-            <Bot size={18} color="#fff" />
+          <View style={[styles.aiAvatar, { backgroundColor: isError ? C.danger : C.tint }]}>
+            {isError ? <Zap size={16} color="#fff" /> : <Bot size={18} color="#fff" />}
           </View>
         )}
         <View
@@ -175,22 +231,23 @@ export default function AiScreen() {
             styles.messageBubble,
             isUser
               ? [styles.userBubble, { backgroundColor: C.tint }]
-              : [styles.aiBubble, { backgroundColor: C.surface, borderColor: C.border }],
-            { maxWidth: "80%" },
+              : [
+                  styles.aiBubble,
+                  {
+                    backgroundColor: isError ? (C.isDark ? "#450A0A" : "#FFF1F2") : C.surface,
+                    borderColor: isError ? C.danger : C.border,
+                  },
+                ],
           ]}
         >
           {item.imageUri && (
-            <Image
-              source={{ uri: item.imageUri }}
-              style={styles.messageImage}
-              resizeMode="cover"
-            />
+            <Image source={{ uri: item.imageUri }} style={styles.messageImage} resizeMode="cover" />
           )}
           {item.text ? (
             <Text
               style={[
                 styles.messageText,
-                { color: isUser ? "#fff" : C.text },
+                { color: isUser ? "#fff" : isError ? C.danger : C.text },
               ]}
             >
               {item.text}
@@ -219,12 +276,25 @@ export default function AiScreen() {
           </View>
           <View>
             <Text style={[styles.headerTitle, { color: C.text }]}>Mena AI</Text>
-            <Text style={[styles.headerSubtitle, { color: C.success }]}>● متصل</Text>
+            <Text style={[styles.headerSubtitle, { color: loading ? C.warning : C.success }]}>
+              {loading ? "● يفكر..." : "● متصل"}
+            </Text>
           </View>
         </View>
-        <Pressable onPress={clearChat} style={[styles.clearBtn, { backgroundColor: C.surfaceSecondary }]}>
-          <Trash2 size={18} color={C.textSecondary} />
-        </Pressable>
+        <View style={styles.headerRight}>
+          <Pressable
+            onPress={toggleTheme}
+            style={[styles.headerBtn, { backgroundColor: C.surfaceSecondary }]}
+          >
+            <Text style={{ fontSize: 16 }}>{isDark ? "☀️" : "🌙"}</Text>
+          </Pressable>
+          <Pressable
+            onPress={clearChat}
+            style={[styles.headerBtn, { backgroundColor: C.surfaceSecondary }]}
+          >
+            <Trash2 size={18} color={C.textSecondary} />
+          </Pressable>
+        </View>
       </View>
 
       <KeyboardAvoidingView
@@ -237,60 +307,72 @@ export default function AiScreen() {
           data={messages}
           keyExtractor={(item) => item.id}
           renderItem={renderMessage}
-          contentContainerStyle={[
-            styles.messagesList,
-            { paddingBottom: 16 },
-          ]}
-          onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
+          contentContainerStyle={[styles.messagesList, { paddingBottom: 16 }]}
+          onContentSizeChange={scrollToBottom}
           showsVerticalScrollIndicator={false}
-          ListHeaderComponent={
-            messages.length === 1 ? (
-              <View style={styles.quickQuestions}>
-                <Text style={[styles.quickTitle, { color: C.textSecondary }]}>أسئلة سريعة:</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <View style={styles.quickRow}>
-                    {QUICK_QUESTIONS.map((q, i) => (
-                      <Pressable
-                        key={i}
-                        style={[styles.quickBtn, { backgroundColor: C.surface, borderColor: C.border }]}
-                        onPress={() => setInputText(q)}
-                      >
-                        <Text style={[styles.quickBtnText, { color: C.text }]}>{q}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </ScrollView>
-              </View>
-            ) : null
-          }
         />
 
         {loading && (
-          <View style={[styles.typingIndicator, { backgroundColor: C.surface, borderColor: C.border }]}>
+          <View style={[styles.typingRow, { backgroundColor: C.surface, borderColor: C.border }]}>
             <View style={[styles.aiAvatar, { backgroundColor: C.tint }]}>
               <Bot size={16} color="#fff" />
             </View>
             <ActivityIndicator size="small" color={C.tint} />
-            <Text style={[styles.typingText, { color: C.textSecondary }]}>يكتب...</Text>
+            <Text style={[styles.typingText, { color: C.textSecondary }]}>Mena AI يفكر...</Text>
           </View>
         )}
 
-        {selectedImage && (
-          <View style={[styles.selectedImageContainer, { backgroundColor: C.surface, borderColor: C.border }]}>
-            <Image source={{ uri: selectedImage }} style={styles.selectedImagePreview} />
-            <Pressable
-              style={[styles.removeImageBtn, { backgroundColor: C.danger }]}
-              onPress={() => setSelectedImage(null)}
-            >
-              <X size={14} color="#fff" />
-            </Pressable>
-            <Text style={[styles.selectedImageText, { color: C.textSecondary }]}>صورة مرفقة</Text>
+        {(selectedImage || compressing) && (
+          <View style={[styles.imagePreviewRow, { backgroundColor: C.surface, borderColor: C.border }]}>
+            {compressing ? (
+              <>
+                <ActivityIndicator size="small" color={C.tint} />
+                <Text style={[styles.imagePreviewText, { color: C.textSecondary }]}>جاري ضغط الصورة...</Text>
+              </>
+            ) : selectedImage ? (
+              <>
+                <Image source={{ uri: selectedImage }} style={styles.imagePreviewThumb} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.imagePreviewText, { color: C.text }]}>صورة جاهزة للإرسال</Text>
+                  <Text style={[styles.imagePreviewSub, { color: C.textMuted }]}>اكتب سؤالك عنها أو أرسل مباشرةً</Text>
+                </View>
+                <Pressable
+                  style={[styles.removeImageBtn, { backgroundColor: C.danger }]}
+                  onPress={() => setSelectedImage(null)}
+                >
+                  <X size={14} color="#fff" />
+                </Pressable>
+              </>
+            ) : null}
+          </View>
+        )}
+
+        {showQuick && (
+          <View style={[styles.quickPanel, { backgroundColor: C.surface, borderColor: C.border }]}>
+            <Text style={[styles.quickTitle, { color: C.textSecondary }]}>اقتراحات سريعة:</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={styles.quickRow}>
+                {QUICK_QUESTIONS.map((q, i) => (
+                  <Pressable
+                    key={i}
+                    style={[styles.quickBtn, { backgroundColor: C.surfaceSecondary, borderColor: C.border }]}
+                    onPress={() => {
+                      setInputText(q);
+                      setShowQuick(false);
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    <Text style={[styles.quickBtnText, { color: C.text }]}>{q}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
           </View>
         )}
 
         <View
           style={[
-            styles.inputContainer,
+            styles.inputBar,
             {
               backgroundColor: C.background,
               borderTopColor: C.border,
@@ -298,53 +380,81 @@ export default function AiScreen() {
             },
           ]}
         >
-          <Pressable
-            style={[styles.attachBtn, { backgroundColor: C.surfaceSecondary }]}
-            onPress={handleImagePick}
-          >
-            <ImageIcon size={20} color={C.textSecondary} />
-          </Pressable>
-          {Platform.OS !== "web" && (
+          <View style={styles.inputRow}>
             <Pressable
               style={[styles.attachBtn, { backgroundColor: C.surfaceSecondary }]}
-              onPress={handleCamera}
+              onPress={pickImageOrDocument}
             >
-              <Camera size={20} color={C.textSecondary} />
+              <ImageIcon size={20} color={C.tint} />
             </Pressable>
-          )}
-          <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: C.surface,
-                color: C.text,
-                borderColor: C.border,
-              },
-            ]}
-            value={inputText}
-            onChangeText={setInputText}
-            placeholder="اسأل عن القيم، الإحصائيات، أو أرسل صورة..."
-            placeholderTextColor={C.textMuted}
-            multiline
-            maxLength={2000}
-            returnKeyType="send"
-          />
-          <Pressable
-            style={[
-              styles.sendBtn,
-              {
-                backgroundColor: inputText.trim() || selectedImage ? C.tint : C.surfaceSecondary,
-              },
-            ]}
-            onPress={handleSend}
-            disabled={loading || (!inputText.trim() && !selectedImage)}
-          >
-            {loading ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <Send size={20} color={inputText.trim() || selectedImage ? "#fff" : C.textMuted} />
+
+            {Platform.OS !== "web" && (
+              <Pressable
+                style={[styles.attachBtn, { backgroundColor: C.surfaceSecondary }]}
+                onPress={handleCamera}
+              >
+                <Camera size={20} color={C.tint} />
+              </Pressable>
             )}
-          </Pressable>
+
+            <Pressable
+              style={[
+                styles.attachBtn,
+                { backgroundColor: showQuick ? (C.isDark ? "#1E3A8A33" : "#EEF2FF") : C.surfaceSecondary },
+              ]}
+              onPress={() => setShowQuick((s) => !s)}
+            >
+              {showQuick
+                ? <ChevronDown size={20} color={C.tint} />
+                : <ChevronUp size={20} color={C.textSecondary} />}
+            </Pressable>
+
+            <TextInput
+              ref={inputRef}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: C.surface,
+                  color: C.text,
+                  borderColor: inputText ? C.tint : C.border,
+                },
+              ]}
+              value={inputText}
+              onChangeText={setInputText}
+              placeholder={selectedImage ? "اكتب سؤالك عن الصورة..." : "اكتب رسالتك هنا..."}
+              placeholderTextColor={C.textMuted}
+              multiline
+              maxLength={4000}
+              onSubmitEditing={() => handleSend()}
+              returnKeyType="send"
+              blurOnSubmit={false}
+            />
+
+            <Pressable
+              style={[
+                styles.sendBtn,
+                {
+                  backgroundColor:
+                    !loading && (inputText.trim() || selectedImage) ? C.tint : C.surfaceSecondary,
+                },
+              ]}
+              onPress={() => handleSend()}
+              disabled={loading || (!inputText.trim() && !selectedImage)}
+            >
+              {loading ? (
+                <ActivityIndicator size="small" color={C.tint} />
+              ) : (
+                <Send
+                  size={20}
+                  color={!loading && (inputText.trim() || selectedImage) ? "#fff" : C.textMuted}
+                />
+              )}
+            </Pressable>
+          </View>
+
+          <Text style={[styles.hint, { color: C.textMuted }]}>
+            يمكنك إرسال صور الفواتير والمستندات بأي حجم
+          </Text>
         </View>
       </KeyboardAvoidingView>
     </View>
@@ -361,46 +471,52 @@ const styles = StyleSheet.create({
   aiHeaderAvatar: { width: 44, height: 44, borderRadius: 22, justifyContent: "center", alignItems: "center" },
   headerTitle: { fontSize: 18, fontFamily: "Inter_700Bold" },
   headerSubtitle: { fontSize: 12, fontFamily: "Inter_400Regular" },
-  clearBtn: { width: 36, height: 36, borderRadius: 18, justifyContent: "center", alignItems: "center" },
+  headerRight: { flexDirection: "row", gap: 8 },
+  headerBtn: { width: 38, height: 38, borderRadius: 19, justifyContent: "center", alignItems: "center" },
   messagesList: { paddingHorizontal: 16, paddingTop: 16, gap: 16 },
   messageRow: { flexDirection: "row", gap: 10 },
   messageRowUser: { justifyContent: "flex-end" },
   messageRowAi: { justifyContent: "flex-start" },
   aiAvatar: { width: 32, height: 32, borderRadius: 16, justifyContent: "center", alignItems: "center", alignSelf: "flex-end" },
-  messageBubble: { borderRadius: 18, padding: 12, gap: 8 },
+  messageBubble: { borderRadius: 18, padding: 12, gap: 8, maxWidth: "82%" },
   userBubble: {},
   aiBubble: { borderWidth: 1 },
   messageImage: { width: 200, height: 150, borderRadius: 12 },
   messageText: { fontSize: 14, fontFamily: "Inter_400Regular", lineHeight: 22 },
-  typingIndicator: {
+  typingRow: {
     flexDirection: "row", alignItems: "center", gap: 10,
     marginHorizontal: 16, marginBottom: 8, padding: 12,
     borderRadius: 16, borderWidth: 1,
   },
   typingText: { fontSize: 13, fontFamily: "Inter_400Regular" },
-  quickQuestions: { gap: 10, marginBottom: 16 },
-  quickTitle: { fontSize: 13, fontFamily: "Inter_500Medium", marginLeft: 4 },
+  imagePreviewRow: {
+    flexDirection: "row", alignItems: "center", gap: 10,
+    marginHorizontal: 16, marginBottom: 6, padding: 10,
+    borderRadius: 14, borderWidth: 1,
+  },
+  imagePreviewThumb: { width: 50, height: 50, borderRadius: 10 },
+  imagePreviewText: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
+  imagePreviewSub: { fontSize: 11, fontFamily: "Inter_400Regular", marginTop: 2 },
+  removeImageBtn: { width: 24, height: 24, borderRadius: 12, justifyContent: "center", alignItems: "center" },
+  quickPanel: {
+    marginHorizontal: 16, marginBottom: 6, padding: 10,
+    borderRadius: 14, borderWidth: 1, gap: 8,
+  },
+  quickTitle: { fontSize: 12, fontFamily: "Inter_600SemiBold" },
   quickRow: { flexDirection: "row", gap: 8 },
   quickBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
-  quickBtnText: { fontSize: 13, fontFamily: "Inter_400Regular" },
-  selectedImageContainer: {
-    flexDirection: "row", alignItems: "center", gap: 10,
-    marginHorizontal: 16, marginBottom: 8, padding: 10,
-    borderRadius: 12, borderWidth: 1,
+  quickBtnText: { fontSize: 12, fontFamily: "Inter_400Regular" },
+  inputBar: {
+    paddingHorizontal: 12, paddingTop: 8, borderTopWidth: 1, gap: 6,
   },
-  selectedImagePreview: { width: 48, height: 48, borderRadius: 8 },
-  removeImageBtn: { width: 22, height: 22, borderRadius: 11, justifyContent: "center", alignItems: "center" },
-  selectedImageText: { fontSize: 13, fontFamily: "Inter_400Regular", flex: 1 },
-  inputContainer: {
-    flexDirection: "row", alignItems: "flex-end", gap: 8,
-    paddingHorizontal: 16, paddingTop: 10, borderTopWidth: 1,
-  },
+  inputRow: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
   attachBtn: { width: 40, height: 40, borderRadius: 20, justifyContent: "center", alignItems: "center", marginBottom: 2 },
   input: {
-    flex: 1, borderWidth: 1, borderRadius: 22,
+    flex: 1, borderWidth: 1.5, borderRadius: 22,
     paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10,
     fontSize: 14, fontFamily: "Inter_400Regular",
-    maxHeight: 100, minHeight: 42,
+    maxHeight: 120, minHeight: 44,
   },
   sendBtn: { width: 44, height: 44, borderRadius: 22, justifyContent: "center", alignItems: "center", marginBottom: 2 },
+  hint: { fontSize: 11, fontFamily: "Inter_400Regular", textAlign: "center", paddingBottom: 2 },
 });

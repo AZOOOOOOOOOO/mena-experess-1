@@ -1,4 +1,4 @@
-import { Bell, Bot, CheckCircle, ClipboardList, Clock, LogOut, PlusCircle } from "lucide-react-native";
+import { Bell, Bot, CheckCircle, ClipboardList, Clock, LogOut, Moon, PlusCircle, Sun } from "lucide-react-native";
 import { router } from "expo-router";
 import React, { useEffect } from "react";
 import {
@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useTheme } from "@/context/ThemeContext";
+import { useTheme, useThemeToggle } from "@/context/ThemeContext";
 import { useApp } from "@/context/AppContext";
 
 function formatAmount(amount: number): string {
@@ -28,6 +28,7 @@ function formatDate(dateStr: string): string {
 export default function HomeScreen() {
   const { user, logout, transactions, unreadCount, refresh, refreshing } = useApp();
   const C = useTheme();
+  const { isDark, toggleTheme } = useThemeToggle();
   const insets = useSafeAreaInsets();
 
   useEffect(() => {
@@ -77,6 +78,14 @@ export default function HomeScreen() {
                 <Text style={styles.badgeText}>{unreadCount > 9 ? "9+" : unreadCount}</Text>
               </View>
             )}
+          </Pressable>
+          <Pressable
+            onPress={toggleTheme}
+            style={[styles.iconBtn, { backgroundColor: isDark ? "#1E3A8A33" : "#EEF2FF" }]}
+          >
+            {isDark
+              ? <Sun size={20} color={C.gold} />
+              : <Moon size={20} color={C.tint} />}
           </Pressable>
           <Pressable onPress={logout} style={[styles.iconBtn, { backgroundColor: C.surface }]}>
             <LogOut size={20} color={C.textSecondary} />
