@@ -48,3 +48,8 @@ timeoutMs = 20000
 
 [nix]
 packages = ["zip"]
+
+[userenv]
+
+[userenv.shared]
+OPENROUTER_API_KEY = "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"

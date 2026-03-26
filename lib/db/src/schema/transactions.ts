@@ -13,6 +13,7 @@ export const transactionsTable = pgTable("transactions", {
   confirmedByName: text("confirmed_by_name"),
   confirmedAt: timestamp("confirmed_at"),
   notes: text("notes"),
+  confirmationNotes: text("confirmation_notes"),
   createdByUserId: text("created_by_user_id").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

@@ -2,14 +2,12 @@ import { BlurView } from "expo-blur";
 import { isLiquidGlassAvailable } from "expo-glass-effect";
 import { Tabs } from "expo-router";
 import { Icon, Label, NativeTabs, Badge } from "expo-router/unstable-native-tabs";
-import { BarChart2, Bell, Home, List } from "lucide-react-native";
+import { BarChart2, Bell, Bot, Home, List } from "lucide-react-native";
 import React from "react";
 import { Platform, StyleSheet, View, useColorScheme } from "react-native";
 
 import Colors from "@/constants/colors";
 import { useApp } from "@/context/AppContext";
-
-const C = Colors.light;
 
 function NativeTabLayout() {
   const { unreadCount } = useApp();
@@ -32,6 +30,10 @@ function NativeTabLayout() {
         <Icon sf={{ default: "chart.bar", selected: "chart.bar.fill" }} />
         <Label>التقارير</Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="ai">
+        <Icon sf={{ default: "brain", selected: "brain.fill" }} />
+        <Label>Mena AI</Label>
+      </NativeTabs.Trigger>
     </NativeTabs>
   );
 }
@@ -40,6 +42,7 @@ function ClassicTabLayout() {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === "dark";
   const isWeb = Platform.OS === "web";
+  const C = isDark ? Colors.dark : Colors.light;
   const { unreadCount } = useApp();
 
   return (
@@ -50,9 +53,9 @@ function ClassicTabLayout() {
         tabBarInactiveTintColor: C.tabIconDefault,
         tabBarStyle: {
           position: "absolute",
-          backgroundColor: Platform.OS === "ios" ? "transparent" : isDark ? "#000" : "#fff",
+          backgroundColor: Platform.OS === "ios" ? "transparent" : isDark ? "#0F172A" : "#fff",
           borderTopWidth: isWeb ? 1 : 0,
-          borderTopColor: isDark ? "#333" : C.border,
+          borderTopColor: C.border,
           elevation: 0,
           ...(isWeb ? { height: 84 } : {}),
         },
@@ -65,7 +68,7 @@ function ClassicTabLayout() {
             />
           ) : isWeb ? (
             <View
-              style={[StyleSheet.absoluteFill, { backgroundColor: isDark ? "#000" : "#fff" }]}
+              style={[StyleSheet.absoluteFill, { backgroundColor: isDark ? "#0F172A" : "#fff" }]}
             />
           ) : null,
       }}
@@ -97,6 +100,13 @@ function ClassicTabLayout() {
         options={{
           title: "التقارير",
           tabBarIcon: ({ color }) => <BarChart2 size={22} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="ai"
+        options={{
+          title: "Mena AI",
+          tabBarIcon: ({ color }) => <Bot size={22} color={color} />,
         }}
       />
     </Tabs>

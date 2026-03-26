@@ -10,17 +10,15 @@ import {
   Text,
   TextInput,
   View,
-  useColorScheme,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useApp } from "@/context/AppContext";
-import Colors from "@/constants/colors";
-
-const C = Colors.light;
+import { useTheme } from "@/context/ThemeContext";
 
 export default function LoginScreen() {
   const { user, isLoading, login } = useApp();
+  const C = useTheme();
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -45,7 +43,7 @@ export default function LoginScreen() {
 
   if (isLoading) {
     return (
-      <View style={styles.loadingContainer}>
+      <View style={[styles.loadingContainer, { backgroundColor: C.background }]}>
         <ActivityIndicator size="large" color={C.tint} />
       </View>
     );
@@ -86,7 +84,7 @@ export default function LoginScreen() {
     <View
       style={[
         styles.container,
-        { paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 },
+        { backgroundColor: C.background, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 20 },
       ]}
     >
       <Animated.View style={[styles.content, { opacity: fadeAnim }]}>
@@ -96,31 +94,28 @@ export default function LoginScreen() {
             style={styles.logoImage}
             resizeMode="contain"
           />
-          <Text style={styles.appName}>MENA WALLET</Text>
-          <Text style={styles.tagline}>خدمات الشحن والتسوق الإلكتروني</Text>
+          <Text style={[styles.appName, { color: C.tint }]}>MENA WALLET</Text>
+          <Text style={[styles.tagline, { color: C.textSecondary }]}>خدمات الشحن والتسوق الإلكتروني</Text>
         </View>
 
-        <View style={styles.card}>
-          <View style={styles.lockIcon}>
+        <View style={[styles.card, { backgroundColor: C.surface }]}>
+          <View style={[styles.lockIcon, { backgroundColor: C.isDark ? "#1E3A8A22" : "#EEF2FF" }]}>
             <ShieldCheck size={32} color={C.tint} />
           </View>
-          <Text style={styles.cardTitle}>تسجيل الدخول</Text>
-          <Text style={styles.cardSubtitle}>أدخل رمزك السري الخاص</Text>
+          <Text style={[styles.cardTitle, { color: C.text }]}>تسجيل الدخول</Text>
+          <Text style={[styles.cardSubtitle, { color: C.textSecondary }]}>أدخل رمزك السري الخاص</Text>
 
           <Animated.View
             style={[
               styles.inputContainer,
-              error ? styles.inputError : null,
+              { borderColor: error ? C.danger : C.border, backgroundColor: C.surfaceSecondary },
               { transform: [{ translateX: shakeAnim }] },
             ]}
           >
             <TextInput
-              style={styles.input}
+              style={[styles.input, { color: C.text }]}
               value={pin}
-              onChangeText={(t) => {
-                setPin(t);
-                setError("");
-              }}
+              onChangeText={(t) => { setPin(t); setError(""); }}
               placeholder="الرمز السري"
               placeholderTextColor={C.textMuted}
               secureTextEntry={!showPin}
@@ -129,21 +124,19 @@ export default function LoginScreen() {
               onSubmitEditing={handleLogin}
               textAlign="center"
             />
-            <Pressable
-              onPress={() => setShowPin((s) => !s)}
-              style={styles.eyeBtn}
-            >
+            <Pressable onPress={() => setShowPin((s) => !s)} style={styles.eyeBtn}>
               {showPin
                 ? <EyeOff size={20} color={C.textSecondary} />
                 : <Eye size={20} color={C.textSecondary} />}
             </Pressable>
           </Animated.View>
 
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
+          {error ? <Text style={[styles.errorText, { color: C.danger }]}>{error}</Text> : null}
 
           <Pressable
             style={({ pressed }) => [
               styles.loginBtn,
+              { backgroundColor: C.tint },
               pressed && styles.loginBtnPressed,
             ]}
             onPress={handleLogin}
@@ -157,7 +150,7 @@ export default function LoginScreen() {
           </Pressable>
         </View>
 
-        <Text style={styles.footer}>
+        <Text style={[styles.footer, { color: C.textMuted }]}>
           © 2025 MENA Express جميع الحقوق محفوظة
         </Text>
       </Animated.View>
@@ -166,129 +159,33 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: C.background,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: C.background,
-    justifyContent: "center",
-  },
-  content: {
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: 24,
-    gap: 32,
-  },
-  logoContainer: {
-    alignItems: "center",
-    gap: 8,
-  },
-  logoImage: {
-    width: 100,
-    height: 100,
-    borderRadius: 24,
-  },
-  appName: {
-    fontSize: 28,
-    fontFamily: "Inter_700Bold",
-    color: C.tint,
-    letterSpacing: 2,
-  },
-  tagline: {
-    fontSize: 13,
-    fontFamily: "Inter_400Regular",
-    color: C.textSecondary,
-  },
+  loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
+  container: { flex: 1, justifyContent: "center" },
+  content: { flex: 1, justifyContent: "center", paddingHorizontal: 24, gap: 32 },
+  logoContainer: { alignItems: "center", gap: 8 },
+  logoImage: { width: 100, height: 100, borderRadius: 24 },
+  appName: { fontSize: 28, fontFamily: "Inter_700Bold", letterSpacing: 2 },
+  tagline: { fontSize: 13, fontFamily: "Inter_400Regular" },
   card: {
-    backgroundColor: C.surface,
-    borderRadius: 24,
-    padding: 28,
-    alignItems: "center",
-    gap: 16,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    elevation: 4,
+    borderRadius: 24, padding: 28, alignItems: "center", gap: 16,
+    shadowColor: "#000", shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08, shadowRadius: 16, elevation: 4,
   },
-  lockIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: "#EEF2FF",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  cardTitle: {
-    fontSize: 22,
-    fontFamily: "Inter_700Bold",
-    color: C.text,
-  },
-  cardSubtitle: {
-    fontSize: 14,
-    fontFamily: "Inter_400Regular",
-    color: C.textSecondary,
-    textAlign: "center",
-  },
+  lockIcon: { width: 64, height: 64, borderRadius: 32, justifyContent: "center", alignItems: "center" },
+  cardTitle: { fontSize: 22, fontFamily: "Inter_700Bold" },
+  cardSubtitle: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center" },
   inputContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    width: "100%",
-    borderWidth: 1.5,
-    borderColor: C.border,
-    borderRadius: 14,
-    backgroundColor: C.surfaceSecondary,
-    overflow: "hidden",
-  },
-  inputError: {
-    borderColor: C.danger,
+    flexDirection: "row", alignItems: "center", width: "100%",
+    borderWidth: 1.5, borderRadius: 14, overflow: "hidden",
   },
   input: {
-    flex: 1,
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    fontSize: 18,
-    fontFamily: "Inter_600SemiBold",
-    color: C.text,
-    letterSpacing: 3,
-    textAlign: "center",
+    flex: 1, paddingHorizontal: 20, paddingVertical: 16,
+    fontSize: 18, fontFamily: "Inter_600SemiBold", letterSpacing: 3, textAlign: "center",
   },
-  eyeBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-  },
-  errorText: {
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-    color: C.danger,
-    textAlign: "center",
-  },
-  loginBtn: {
-    width: "100%",
-    backgroundColor: C.tint,
-    borderRadius: 14,
-    paddingVertical: 16,
-    alignItems: "center",
-    marginTop: 4,
-  },
-  loginBtnPressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.98 }],
-  },
-  loginBtnText: {
-    fontSize: 16,
-    fontFamily: "Inter_700Bold",
-    color: "#fff",
-    letterSpacing: 1,
-  },
-  footer: {
-    textAlign: "center",
-    fontSize: 12,
-    fontFamily: "Inter_400Regular",
-    color: C.textMuted,
-  },
+  eyeBtn: { paddingHorizontal: 16, paddingVertical: 16 },
+  errorText: { fontSize: 13, fontFamily: "Inter_500Medium", textAlign: "center" },
+  loginBtn: { width: "100%", borderRadius: 14, paddingVertical: 16, alignItems: "center", marginTop: 4 },
+  loginBtnPressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
+  loginBtnText: { fontSize: 16, fontFamily: "Inter_700Bold", color: "#fff", letterSpacing: 1 },
+  footer: { textAlign: "center", fontSize: 12, fontFamily: "Inter_400Regular" },
 });

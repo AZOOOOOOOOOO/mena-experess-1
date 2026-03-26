@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { transactionsTable, notificationsTable } from "@workspace/db";
-import { eq, desc, and, gte, lte, or, like, sql } from "drizzle-orm";
+import { eq, desc, and, gte, lte, sql } from "drizzle-orm";
 
 const router: IRouter = Router();
 
@@ -9,76 +9,59 @@ function generateId(): string {
   return Date.now().toString() + Math.random().toString(36).substr(2, 9);
 }
 
+function mapTransaction(t: any) {
+  return {
+    id: t.id,
+    senderName: t.senderName,
+    recipientName: t.recipientName,
+    amount: Number(t.amount),
+    paidAmount: Number(t.paidAmount),
+    status: t.status,
+    confirmedBy: t.confirmedBy,
+    confirmedByName: t.confirmedByName,
+    confirmedAt: t.confirmedAt?.toISOString() ?? null,
+    notes: t.notes,
+    confirmationNotes: t.confirmationNotes,
+    createdAt: t.createdAt.toISOString(),
+    updatedAt: t.updatedAt.toISOString(),
+  };
+}
+
 router.get("/", async (req, res) => {
   try {
-    const { status, search, minAmount, maxAmount, startDate, endDate } =
-      req.query;
+    const { status, search, minAmount, maxAmount, startDate, endDate } = req.query;
 
     let conditions: any[] = [];
 
     if (status && status !== "all") {
       conditions.push(eq(transactionsTable.status, status as string));
     }
-
     if (minAmount) {
-      conditions.push(
-        gte(transactionsTable.amount, String(minAmount))
-      );
+      conditions.push(gte(transactionsTable.amount, String(minAmount)));
     }
-
     if (maxAmount) {
-      conditions.push(
-        lte(transactionsTable.amount, String(maxAmount))
-      );
+      conditions.push(lte(transactionsTable.amount, String(maxAmount)));
     }
-
     if (startDate) {
-      conditions.push(
-        gte(transactionsTable.createdAt, new Date(startDate as string))
-      );
+      conditions.push(gte(transactionsTable.createdAt, new Date(startDate as string)));
     }
-
     if (endDate) {
       const end = new Date(endDate as string);
       end.setHours(23, 59, 59, 999);
       conditions.push(lte(transactionsTable.createdAt, end));
     }
 
-    const query = db
-      .select()
-      .from(transactionsTable)
-      .orderBy(desc(transactionsTable.createdAt));
-
-    let results =
-      conditions.length > 0
-        ? await query.where(and(...conditions))
-        : await query;
+    const query = db.select().from(transactionsTable).orderBy(desc(transactionsTable.createdAt));
+    let results = conditions.length > 0 ? await query.where(and(...conditions)) : await query;
 
     if (search) {
       const searchStr = (search as string).toLowerCase();
       results = results.filter(
-        (t) =>
-          t.senderName.toLowerCase().includes(searchStr) ||
-          t.notes?.toLowerCase().includes(searchStr)
+        (t) => t.senderName.toLowerCase().includes(searchStr) || t.notes?.toLowerCase().includes(searchStr)
       );
     }
 
-    const mapped = results.map((t) => ({
-      id: t.id,
-      senderName: t.senderName,
-      recipientName: t.recipientName,
-      amount: Number(t.amount),
-      paidAmount: Number(t.paidAmount),
-      status: t.status,
-      confirmedBy: t.confirmedBy,
-      confirmedByName: t.confirmedByName,
-      confirmedAt: t.confirmedAt?.toISOString() ?? null,
-      notes: t.notes,
-      createdAt: t.createdAt.toISOString(),
-      updatedAt: t.updatedAt.toISOString(),
-    }));
-
-    res.json(mapped);
+    res.json(results.map(mapTransaction));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Server error" });
@@ -110,47 +93,16 @@ router.post("/", async (req, res) => {
       updatedAt: now,
     });
 
-    const dateStr = now.toLocaleDateString("ar-LY", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    });
-    const timeStr = now.toLocaleTimeString("ar-LY", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    const dateStr = now.toLocaleDateString("ar-LY", { year: "numeric", month: "long", day: "numeric" });
+    const timeStr = now.toLocaleTimeString("ar-LY", { hour: "2-digit", minute: "2-digit" });
 
     const title = "💰 قيمة جديدة من معتز";
     const body = `صاحب القيمة: ${senderName}\nالمبلغ: ${Number(amount).toLocaleString("ar-LY")} د.ل\nالمسدد: ${Number(paidAmount ?? 0).toLocaleString("ar-LY")} د.ل\nالتاريخ: ${dateStr}\nالوقت: ${timeStr}`;
 
     await db.insert(notificationsTable).values([
-      {
-        id: generateId(),
-        userId: "salwan",
-        transactionId: id,
-        title,
-        body,
-        isRead: false,
-        createdAt: now,
-      },
-      {
-        id: generateId(),
-        userId: "rayan",
-        transactionId: id,
-        title,
-        body,
-        isRead: false,
-        createdAt: now,
-      },
-      {
-        id: generateId(),
-        userId: "anas",
-        transactionId: id,
-        title,
-        body,
-        isRead: false,
-        createdAt: now,
-      },
+      { id: generateId(), userId: "salwan", transactionId: id, title, body, isRead: false, createdAt: now },
+      { id: generateId(), userId: "rayan", transactionId: id, title, body, isRead: false, createdAt: now },
+      { id: generateId(), userId: "anas", transactionId: id, title, body, isRead: false, createdAt: now },
       {
         id: generateId(),
         userId: "muataz",
@@ -162,25 +114,8 @@ router.post("/", async (req, res) => {
       },
     ]);
 
-    const [created] = await db
-      .select()
-      .from(transactionsTable)
-      .where(eq(transactionsTable.id, id));
-
-    res.status(201).json({
-      id: created.id,
-      senderName: created.senderName,
-      recipientName: created.recipientName,
-      amount: Number(created.amount),
-      paidAmount: Number(created.paidAmount),
-      status: created.status,
-      confirmedBy: created.confirmedBy,
-      confirmedByName: created.confirmedByName,
-      confirmedAt: created.confirmedAt?.toISOString() ?? null,
-      notes: created.notes,
-      createdAt: created.createdAt.toISOString(),
-      updatedAt: created.updatedAt.toISOString(),
-    });
+    const [created] = await db.select().from(transactionsTable).where(eq(transactionsTable.id, id));
+    res.status(201).json(mapTransaction(created));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Server error" });
@@ -189,30 +124,45 @@ router.post("/", async (req, res) => {
 
 router.get("/:id", async (req, res) => {
   try {
-    const [t] = await db
-      .select()
-      .from(transactionsTable)
-      .where(eq(transactionsTable.id, req.params.id));
+    const [t] = await db.select().from(transactionsTable).where(eq(transactionsTable.id, req.params.id));
+    if (!t) { res.status(404).json({ error: "Not found" }); return; }
+    res.json(mapTransaction(t));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
 
-    if (!t) {
-      res.status(404).json({ error: "Not found" });
-      return;
-    }
+router.patch("/:id", async (req, res) => {
+  try {
+    const { senderName, amount, paidAmount, notes } = req.body;
+    const [t] = await db.select().from(transactionsTable).where(eq(transactionsTable.id, req.params.id));
 
-    res.json({
-      id: t.id,
-      senderName: t.senderName,
-      recipientName: t.recipientName,
-      amount: Number(t.amount),
-      paidAmount: Number(t.paidAmount),
-      status: t.status,
-      confirmedBy: t.confirmedBy,
-      confirmedByName: t.confirmedByName,
-      confirmedAt: t.confirmedAt?.toISOString() ?? null,
-      notes: t.notes,
-      createdAt: t.createdAt.toISOString(),
-      updatedAt: t.updatedAt.toISOString(),
-    });
+    if (!t) { res.status(404).json({ error: "المعاملة غير موجودة" }); return; }
+    if (t.status !== "pending") { res.status(400).json({ error: "لا يمكن تعديل معاملة مستلمة" }); return; }
+
+    const now = new Date();
+    const updateData: any = { updatedAt: now };
+    if (senderName !== undefined) updateData.senderName = senderName;
+    if (amount !== undefined) updateData.amount = String(amount);
+    if (paidAmount !== undefined) updateData.paidAmount = String(paidAmount);
+    if (notes !== undefined) updateData.notes = notes;
+
+    await db.update(transactionsTable).set(updateData).where(eq(transactionsTable.id, req.params.id));
+
+    const dateStr = now.toLocaleDateString("ar-LY", { year: "numeric", month: "long", day: "numeric" });
+    const timeStr = now.toLocaleTimeString("ar-LY", { hour: "2-digit", minute: "2-digit" });
+    const editTitle = "✏️ تم تعديل قيمة";
+    const editBody = `تم تعديل قيمة ${senderName ?? t.senderName}\nالمبلغ الجديد: ${Number(amount ?? t.amount).toLocaleString("ar-LY")} د.ل\nالتاريخ: ${dateStr} | ${timeStr}`;
+
+    await db.insert(notificationsTable).values([
+      { id: generateId(), userId: "salwan", transactionId: t.id, title: editTitle, body: editBody, isRead: false, createdAt: now },
+      { id: generateId(), userId: "rayan", transactionId: t.id, title: editTitle, body: editBody, isRead: false, createdAt: now },
+      { id: generateId(), userId: "anas", transactionId: t.id, title: editTitle, body: editBody, isRead: false, createdAt: now },
+    ]);
+
+    const [updated] = await db.select().from(transactionsTable).where(eq(transactionsTable.id, req.params.id));
+    res.json(mapTransaction(updated));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Server error" });
@@ -221,47 +171,28 @@ router.get("/:id", async (req, res) => {
 
 router.post("/:id/confirm", async (req, res) => {
   try {
-    const { confirmedByUserId, confirmedByName } = req.body;
+    const { confirmedByUserId, confirmedByName, confirmationNotes } = req.body;
     const now = new Date();
 
-    const [t] = await db
-      .select()
-      .from(transactionsTable)
-      .where(eq(transactionsTable.id, req.params.id));
+    const [t] = await db.select().from(transactionsTable).where(eq(transactionsTable.id, req.params.id));
+    if (!t) { res.status(404).json({ error: "Not found" }); return; }
+    if (t.status === "received") { res.status(400).json({ error: "Already confirmed" }); return; }
 
-    if (!t) {
-      res.status(404).json({ error: "Not found" });
-      return;
-    }
+    await db.update(transactionsTable).set({
+      status: "received",
+      confirmedBy: confirmedByUserId,
+      confirmedByName,
+      confirmedAt: now,
+      confirmationNotes: confirmationNotes ?? null,
+      updatedAt: now,
+    }).where(eq(transactionsTable.id, req.params.id));
 
-    if (t.status === "received") {
-      res.status(400).json({ error: "Already confirmed" });
-      return;
-    }
-
-    await db
-      .update(transactionsTable)
-      .set({
-        status: "received",
-        confirmedBy: confirmedByUserId,
-        confirmedByName,
-        confirmedAt: now,
-        updatedAt: now,
-      })
-      .where(eq(transactionsTable.id, req.params.id));
-
-    const dateStr = now.toLocaleDateString("ar-LY", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    });
-    const timeStr = now.toLocaleTimeString("ar-LY", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-
+    const dateStr = now.toLocaleDateString("ar-LY", { year: "numeric", month: "long", day: "numeric" });
+    const timeStr = now.toLocaleTimeString("ar-LY", { hour: "2-digit", minute: "2-digit" });
     const allReceivers = ["salwan", "rayan", "anas"];
     const otherReceivers = allReceivers.filter((r) => r !== confirmedByUserId);
+
+    const noteText = confirmationNotes ? `\nملاحظة: ${confirmationNotes}` : "";
 
     await db.insert(notificationsTable).values([
       {
@@ -269,7 +200,7 @@ router.post("/:id/confirm", async (req, res) => {
         userId: "muataz",
         transactionId: t.id,
         title: "✅ تم استلام القيمة",
-        body: `استلم ${confirmedByName} قيمة ${t.senderName} بمبلغ ${Number(t.amount).toLocaleString("ar-LY")} د.ل\nالتاريخ: ${dateStr} | ${timeStr}`,
+        body: `استلم ${confirmedByName} قيمة ${t.senderName} بمبلغ ${Number(t.amount).toLocaleString("ar-LY")} د.ل\nالتاريخ: ${dateStr} | ${timeStr}${noteText}`,
         isRead: false,
         createdAt: now,
       },
@@ -278,31 +209,14 @@ router.post("/:id/confirm", async (req, res) => {
         userId,
         transactionId: t.id,
         title: "✅ تأكيد استلام",
-        body: `قام ${confirmedByName} بتأكيد استلام قيمة ${t.senderName} (${Number(t.amount).toLocaleString("ar-LY")} د.ل)`,
+        body: `قام ${confirmedByName} بتأكيد استلام قيمة ${t.senderName} (${Number(t.amount).toLocaleString("ar-LY")} د.ل)${noteText}`,
         isRead: false,
         createdAt: now,
       })),
     ]);
 
-    const [updated] = await db
-      .select()
-      .from(transactionsTable)
-      .where(eq(transactionsTable.id, req.params.id));
-
-    res.json({
-      id: updated.id,
-      senderName: updated.senderName,
-      recipientName: updated.recipientName,
-      amount: Number(updated.amount),
-      paidAmount: Number(updated.paidAmount),
-      status: updated.status,
-      confirmedBy: updated.confirmedBy,
-      confirmedByName: updated.confirmedByName,
-      confirmedAt: updated.confirmedAt?.toISOString() ?? null,
-      notes: updated.notes,
-      createdAt: updated.createdAt.toISOString(),
-      updatedAt: updated.updatedAt.toISOString(),
-    });
+    const [updated] = await db.select().from(transactionsTable).where(eq(transactionsTable.id, req.params.id));
+    res.json(mapTransaction(updated));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Server error" });
@@ -312,7 +226,6 @@ router.post("/:id/confirm", async (req, res) => {
 router.get("/reports/financial", async (req, res) => {
   try {
     const { period } = req.query;
-
     let startDate: Date | undefined;
     const now = new Date();
 
@@ -329,21 +242,12 @@ router.get("/reports/financial", async (req, res) => {
       ? await query.where(gte(transactionsTable.createdAt, startDate))
       : await query;
 
-    const totalAmount = transactions.reduce(
-      (sum, t) => sum + Number(t.amount),
-      0
-    );
-    const totalPaid = transactions.reduce(
-      (sum, t) => sum + Number(t.paidAmount),
-      0
-    );
+    const totalAmount = transactions.reduce((sum, t) => sum + Number(t.amount), 0);
+    const totalPaid = transactions.reduce((sum, t) => sum + Number(t.paidAmount), 0);
     const pending = transactions.filter((t) => t.status === "pending");
     const received = transactions.filter((t) => t.status === "received");
     const totalPending = pending.reduce((sum, t) => sum + Number(t.amount), 0);
-    const totalReceived = received.reduce(
-      (sum, t) => sum + Number(t.amount),
-      0
-    );
+    const totalReceived = received.reduce((sum, t) => sum + Number(t.amount), 0);
 
     const byMonth: Record<string, { amount: number; count: number }> = {};
     for (const t of transactions) {
@@ -357,15 +261,7 @@ router.get("/reports/financial", async (req, res) => {
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([period, data]) => ({ period, ...data }));
 
-    res.json({
-      totalAmount,
-      totalPaid,
-      totalPending,
-      totalReceived,
-      pendingCount: pending.length,
-      receivedCount: received.length,
-      transactionsByPeriod,
-    });
+    res.json({ totalAmount, totalPaid, totalPending, totalReceived, pendingCount: pending.length, receivedCount: received.length, transactionsByPeriod });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Server error" });
@@ -374,24 +270,11 @@ router.get("/reports/financial", async (req, res) => {
 
 router.delete("/:id", async (req, res) => {
   try {
-    const [t] = await db
-      .select()
-      .from(transactionsTable)
-      .where(eq(transactionsTable.id, req.params.id));
+    const [t] = await db.select().from(transactionsTable).where(eq(transactionsTable.id, req.params.id));
+    if (!t) { res.status(404).json({ error: "المعاملة غير موجودة" }); return; }
 
-    if (!t) {
-      res.status(404).json({ error: "المعاملة غير موجودة" });
-      return;
-    }
-
-    await db
-      .delete(notificationsTable)
-      .where(eq(notificationsTable.transactionId, req.params.id));
-
-    await db
-      .delete(transactionsTable)
-      .where(eq(transactionsTable.id, req.params.id));
-
+    await db.delete(notificationsTable).where(eq(notificationsTable.transactionId, req.params.id));
+    await db.delete(transactionsTable).where(eq(transactionsTable.id, req.params.id));
     res.json({ success: true, deletedId: req.params.id });
   } catch (err) {
     console.error(err);

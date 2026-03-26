@@ -33,6 +33,10 @@ function RootLayoutNav() {
         name="add-transaction"
         options={{ headerShown: false, presentation: "modal" }}
       />
+      <Stack.Screen
+        name="edit-transaction"
+        options={{ headerShown: false, presentation: "modal" }}
+      />
     </Stack>
   );
 }
